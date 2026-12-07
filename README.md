@@ -4,20 +4,16 @@
 
 ## Tính năng nổi bật
 
-- **In/Xuất theo trang:** Hỗ trợ chọn trang in linh hoạt (VD: "2" hoặc "1,3,5-7").
-- **Xử lý Sheet thông minh:** Tùy chọn in trang chỉ định cho *Trang đầu* hoặc *Tất cả các Sheet* trong file Excel.
-- **Biên tập PDF:** Tự động gộp (Merge) nhiều file PDF thành một file duy nhất.
-- **Tùy chọn khổ giấy:** Tự động thiết lập khổ giấy A4/A5 cho máy in.
-- **Bộ lọc mạnh mẽ:** Lọc file theo tên, ngày sửa đổi, định dạng (Excel/Word/PDF).
-- **Tiện ích khác:** 
-  - Xem trước file.
-  - Quản lý cấu hình in (Preset).
-  - Ghi log lịch sử in ấn chi tiết.
-  - Tự động lưu cấu hình sau mỗi lần sử dụng.
+- **In/Xuất theo trang thông minh:** Hỗ trợ số trang linh hoạt (`1,3,5-7`) và từ khóa nhanh (`all`, `odd`, `even`).
+- **In 2 mặt (Duplex) & Số bản in:** Tự kiểm tra máy in hỗ trợ in 2 mặt (lật cạnh dài / lật cạnh ngắn), tùy chỉnh số bản in (Copies) và độ trễ giữa các file khi in qua mạng.
+- **Xử lý Sheet & Khổ/Hướng giấy:** Chọn in *Sheet đầu* hoặc *Tất cả các Sheet* trong Excel, tự động chỉnh khổ giấy A4/A5, hướng Dọc/Ngang, và tùy chọn **Co vừa 1 trang ngang** cho Excel.
+- **Xuất & Gộp PDF tốc độ cao:** Hỗ trợ xuất PDF trực tiếp (`ExportAsFixedFormat`) không cần máy in ảo, tách trang, gộp từng file hoặc **Gộp 1 PDF tổng** cho cả lô.
+- **Quản lý nguồn & chọn file linh hoạt:** Thêm thư mục hoặc từng file lẻ, lọc theo tên/ngày/định dạng, tích chọn từng file cần xử lý và nhấp đúp để xem trước.
+- **Tiện ích khác:** Lưu/áp dụng cấu hình nhanh (Preset), kiểm tra trang trước khi in, tạm dừng/hủy/chạy lại file lỗi, ghi log CSV chi tiết.
 
 ## Thông tin phiên bản
 
-- **Phiên bản:** V4.1
+- **Phiên bản:** V4.2
 - **Tác giả:** Hoc HK
 - **Yêu cầu hệ thống:** Windows 10/11, Python 3.x (nếu chạy từ source), Microsoft Office (để xử lý Word/Excel).
 

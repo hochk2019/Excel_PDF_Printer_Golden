@@ -187,6 +187,67 @@ class TestAppActions(unittest.TestCase):
         self.assertEqual(dummy.listbox.items, [])
         self.assertTrue(dummy.scan_called)
 
+    def test_file_selection_toggles(self):
+        class DummySelection:
+            def __init__(self):
+                self.filtered_files = ["C:/docs/a.pdf", "C:/docs/b.xlsx", "C:/docs/c.docx"]
+                self.unchecked_files = set()
+                self.summary_calls = 0
+
+            def update_summary(self):
+                self.summary_calls += 1
+
+        d = DummySelection()
+        self.assertEqual(aa.get_selected_files(d), d.filtered_files)
+
+        aa.toggle_file_check(d, "C:/docs/b.xlsx")
+        self.assertEqual(aa.get_selected_files(d), ["C:/docs/a.pdf", "C:/docs/c.docx"])
+
+        aa.toggle_file_check(d, "C:/docs/b.xlsx")
+        self.assertEqual(aa.get_selected_files(d), d.filtered_files)
+
+        aa.deselect_all_files(d)
+        self.assertEqual(aa.get_selected_files(d), [])
+
+        aa.select_all_files(d)
+        self.assertEqual(aa.get_selected_files(d), d.filtered_files)
+
+    def test_extended_state_persistence(self):
+        class ExtendedState(DummyState):
+            def __init__(self):
+                super().__init__()
+                self.extra_files = []
+                self.duplex_mode = SimpleVar("simplex")
+                self.copies = SimpleVar(1)
+                self.orientation = SimpleVar("auto")
+                self.fit_to_width = SimpleVar(False)
+                self.pdf_export_mode = SimpleVar("merge_per_file")
+                self.use_direct_pdf = SimpleVar(True)
+                self.print_delay = SimpleVar(0.0)
+
+        src = ExtendedState()
+        src.extra_files = ["C:/extra/one.pdf"]
+        src.duplex_mode.set("long")
+        src.copies.set(3)
+        src.orientation.set("landscape")
+        src.fit_to_width.set(True)
+        src.pdf_export_mode.set("merge_all")
+        src.use_direct_pdf.set(False)
+        src.print_delay.set(1.5)
+
+        saved = aa.collect_state(src)
+        dst = ExtendedState()
+        aa.apply_state(dst, saved)
+
+        self.assertEqual(dst.extra_files, ["C:/extra/one.pdf"])
+        self.assertEqual(dst.duplex_mode.get(), "long")
+        self.assertEqual(dst.copies.get(), 3)
+        self.assertEqual(dst.orientation.get(), "landscape")
+        self.assertTrue(dst.fit_to_width.get())
+        self.assertEqual(dst.pdf_export_mode.get(), "merge_all")
+        self.assertFalse(dst.use_direct_pdf.get())
+        self.assertEqual(dst.print_delay.get(), 1.5)
+
 
 if __name__ == "__main__":
     unittest.main()

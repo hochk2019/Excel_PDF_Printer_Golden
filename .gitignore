@@ -1,4 +1,3 @@
-
 __pycache__/
 *.pyc
 *.pyo
@@ -12,7 +11,11 @@ venv_opt/
 build/
 dist/
 *.spec
+!GoldenLogistics_PrintTool_PRO4_fix_v4_2.spec
 *.log
 .vscode/
 .idea/
 *.egg-info/
+config.json
+printed_ok.csv
+errors.csv
