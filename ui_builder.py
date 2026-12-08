@@ -554,12 +554,42 @@ def build_settings_panel(app, parent):
     )
     app.orientation_combo.pack(side="left", fill="x", expand=True)
 
-    # Row 2: Duplex & Copies & Delay
+    # Row 2: Pages per sheet (N-up)
+    tk.Label(grid, text="Trang/mặt", width=9, anchor="w", bg=c["surface"], fg=c["ink_secondary"]).grid(
+        row=2, column=0, sticky="w", pady=(6, 0)
+    )
+    nup_row = tk.Frame(grid, bg=c["surface"])
+    nup_row.grid(row=2, column=1, sticky="ew", padx=(4, 0), pady=(6, 0))
+    app.nup_segmented = SegmentedControl(
+        nup_row,
+        app.pages_per_sheet,
+        [("1", 1), ("2", 2), ("4", 4), ("6", 6), ("9", 9)],
+        c,
+        command=app.update_summary,
+        padx=9,
+        pady=2,
+    )
+    app.nup_segmented.pack(side="left")
+    bind_tooltip(
+        app.nup_segmented,
+        "Số trang tài liệu ghép trên 1 mặt giấy (1, 2, 4, 6, 9 trang/mặt). Dùng kết hợp được với In 2 mặt.",
+        c,
+    )
+    app.nup_hint_label = tk.Label(
+        nup_row,
+        text="1 trang / mặt (mặc định)",
+        bg=c["surface"],
+        fg=c["muted"],
+        font=("Segoe UI", 8),
+    )
+    app.nup_hint_label.pack(side="left", padx=(10, 0))
+
+    # Row 3: Duplex & Copies & Delay
     tk.Label(grid, text="In 2 mặt", width=9, anchor="w", bg=c["surface"], fg=c["ink_secondary"]).grid(
-        row=2, column=0, sticky="w", pady=(7, 0)
+        row=3, column=0, sticky="w", pady=(6, 0)
     )
     duplex_row = tk.Frame(grid, bg=c["surface"])
-    duplex_row.grid(row=2, column=1, sticky="ew", padx=(4, 0), pady=(7, 0))
+    duplex_row.grid(row=3, column=1, sticky="ew", padx=(4, 0), pady=(6, 0))
     app.duplex_combo = ttk.Combobox(
         duplex_row,
         values=app.duplex_labels,
@@ -588,12 +618,12 @@ def build_settings_panel(app, parent):
     app.delay_spin.pack(side="left")
     bind_tooltip(app.delay_spin, "Độ trễ giữa mỗi file khi in qua mạng để tránh đảo thứ tự trang.", c)
 
-    # Row 3: Excel Scope & Fit to width
+    # Row 4: Excel Scope & Fit to width
     tk.Label(grid, text="Excel", width=9, anchor="w", bg=c["surface"], fg=c["ink_secondary"]).grid(
-        row=3, column=0, sticky="w", pady=(7, 0)
+        row=4, column=0, sticky="w", pady=(6, 0)
     )
     excel_row = tk.Frame(grid, bg=c["surface"])
-    excel_row.grid(row=3, column=1, sticky="ew", padx=(4, 0), pady=(7, 0))
+    excel_row.grid(row=4, column=1, sticky="ew", padx=(4, 0), pady=(6, 0))
     app.sheet_segmented = SegmentedControl(
         excel_row,
         app.sheet_scope,
@@ -695,7 +725,7 @@ def build_settings_panel(app, parent):
     app.txt = tk.Text(
         log_box,
         width=40,
-        height=6,
+        height=5,
         bg=c["surface_alt"],
         fg=c["ink"],
         font=("Consolas", 9),

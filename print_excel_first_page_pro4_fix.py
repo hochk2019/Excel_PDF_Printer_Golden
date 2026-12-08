@@ -57,6 +57,7 @@ from print_handlers import (
     excel_print_all_sheets_ranges,
     excel_print_first_sheet_ranges,
     merge_collected_pdfs,
+    normalize_nup,
     pdf_export,
     pdf_print_ranges,
     word_export_pdf,
@@ -173,9 +174,14 @@ def try_imports():
     ok = True
     err = ""
     try:
+        import pythoncom  # noqa: F401
+        import pywintypes  # noqa: F401
         import win32api  # noqa: F401
         import win32com.client  # noqa: F401
+        import win32con  # noqa: F401
+        import win32event  # noqa: F401
         import win32print  # noqa: F401
+        from pypdf import PdfReader, PdfWriter  # noqa: F401
     except Exception as exc:
         ok = False
         err = str(exc)
@@ -260,6 +266,7 @@ class App(tk.Tk):
 
         self.sheet_scope = tk.StringVar(value=cfg.get("sheet_scope", "first"))
         self.paper_size = tk.StringVar(value=cfg.get("paper_size", "A4"))
+        self.pages_per_sheet = tk.IntVar(value=normalize_nup(cfg.get("pages_per_sheet", 1)))
         self.fit_to_width = tk.BooleanVar(value=bool(cfg.get("fit_to_width", False)))
         self.out_dir = tk.StringVar(value=cfg.get("out_dir", ""))
 
@@ -522,6 +529,7 @@ class App(tk.Tk):
             self.pdf_export_mode,
             self.selected_printer,
             self.paper_size,
+            self.pages_per_sheet,
             self.duplex_mode,
             self.orientation,
             self.copies,
@@ -617,13 +625,29 @@ class App(tk.Tk):
         selected = len(self.get_selected_files())
         is_pdf = bool(self.mode_pdf_export.get())
         pages = self.page_spec.get().strip() or "1"
+        nup = normalize_nup(self.pages_per_sheet.get())
+        nup_part = f" · {nup} trang/mặt" if nup > 1 else ""
+
+        if hasattr(self, "nup_hint_label"):
+            if nup == 1:
+                self.nup_hint_label.config(text="1 trang / mặt (mặc định)", fg=self.colors["muted"])
+            elif not is_pdf and self.duplex_mode.get() != "simplex" and self.printer_supports_duplex is not False:
+                self.nup_hint_label.config(
+                    text=f"Ghép {nup} trang/mặt → {nup * 2} trang/tờ (2 mặt)",
+                    fg=self.colors["accent"],
+                )
+            else:
+                self.nup_hint_label.config(
+                    text=f"Ghép {nup} trang lên 1 mặt giấy",
+                    fg=self.colors["accent"],
+                )
 
         if is_pdf:
             mode_map = {"split": "Tách trang", "merge_per_file": "Gộp từng file", "merge_all": "Gộp 1 PDF tổng"}
             sub = mode_map.get(self.pdf_export_mode.get(), "Gộp")
             target = self.out_dir.get().strip() or "Chưa chọn thư mục"
             text = (
-                f"Đã chọn {selected}/{total} file  •  Xuất PDF ({sub})  •  "
+                f"Đã chọn {selected}/{total} file  •  Xuất PDF ({sub}{nup_part})  •  "
                 f"Giấy {self.paper_size.get()}  •  Trang: {pages}  •  Đích: {target}"
             )
         else:
@@ -634,7 +658,7 @@ class App(tk.Tk):
             except Exception:
                 copies_val = 1
             text = (
-                f"Đã chọn {selected}/{total} file  •  In ({duplex_txt}, {copies_val} bản)  •  "
+                f"Đã chọn {selected}/{total} file  •  In ({duplex_txt}{nup_part}, {copies_val} bản)  •  "
                 f"Giấy {self.paper_size.get()}  •  Trang: {pages}  •  Máy in: {printer}"
             )
 
@@ -971,6 +995,7 @@ class App(tk.Tk):
 
         page_spec = self.page_spec.get().strip() or "1"
         pages, ranges = parse_pagespec(page_spec)
+        nup_val = normalize_nup(self.pages_per_sheet.get())
         pdf_export_mode = self.pdf_export_mode.get()
         merge = pdf_export_mode != "split"
         use_direct_pdf = bool(self.use_direct_pdf.get())
@@ -1020,8 +1045,9 @@ class App(tk.Tk):
         set_button_state(self.cancel_btn, True)
         set_button_state(self.retry_btn, False)
 
+        nup_log = f", {nup_val} trang/mặt" if nup_val > 1 else ""
         self.log(
-            f"[OK] Bắt đầu {self.total_files} file | Trang: {page_spec} | Giấy: {target_paper} ({orientation}) | "
+            f"[OK] Bắt đầu {self.total_files} file | Trang: {page_spec}{nup_log} | Giấy: {target_paper} ({orientation}) | "
             + (
                 f"Xuất PDF ({pdf_export_mode}, {'trực tiếp' if use_direct_pdf else 'máy in PDF'})"
                 if mode_pdf
@@ -1043,7 +1069,7 @@ class App(tk.Tk):
                 )
             )
             try:
-                with OfficeSession() as session, printer_guard:
+                with printer_guard, OfficeSession() as session:
                     for idx, path in enumerate(files):
                         while self.pause_flag.is_set():
                             time.sleep(0.15)
@@ -1075,6 +1101,8 @@ class App(tk.Tk):
                                             paper_size=target_paper,
                                             orientation=orientation,
                                             fit_to_width=fit_to_width,
+                                            pages_per_sheet=nup_val,
+                                            temp_registry=self.temp_print_files,
                                             excel_app=excel_app,
                                         )
                                     else:
@@ -1088,6 +1116,8 @@ class App(tk.Tk):
                                             paper_size=target_paper,
                                             orientation=orientation,
                                             fit_to_width=fit_to_width,
+                                            pages_per_sheet=nup_val,
+                                            temp_registry=self.temp_print_files,
                                             excel_app=excel_app,
                                         )
                                 else:
@@ -1105,6 +1135,7 @@ class App(tk.Tk):
                                             paper_size=target_paper,
                                             orientation=orientation,
                                             fit_to_width=fit_to_width,
+                                            pages_per_sheet=nup_val,
                                             use_direct_pdf=use_direct_pdf,
                                             pdf_export_mode=pdf_export_mode,
                                             collector=merged_collector,
@@ -1123,6 +1154,7 @@ class App(tk.Tk):
                                             paper_size=target_paper,
                                             orientation=orientation,
                                             fit_to_width=fit_to_width,
+                                            pages_per_sheet=nup_val,
                                             use_direct_pdf=use_direct_pdf,
                                             pdf_export_mode=pdf_export_mode,
                                             collector=merged_collector,
@@ -1142,7 +1174,10 @@ class App(tk.Tk):
                                         self.log,
                                         page_spec=page_spec,
                                         copies=copies_val,
+                                        paper_size=target_paper,
                                         orientation=orientation,
+                                        pages_per_sheet=nup_val,
+                                        temp_registry=self.temp_print_files,
                                         word_app=word_app,
                                     )
                                 else:
@@ -1155,7 +1190,9 @@ class App(tk.Tk):
                                         merge,
                                         self.log,
                                         page_spec=page_spec,
+                                        paper_size=target_paper,
                                         orientation=orientation,
+                                        pages_per_sheet=nup_val,
                                         use_direct_pdf=use_direct_pdf,
                                         pdf_export_mode=pdf_export_mode,
                                         collector=merged_collector,
@@ -1170,6 +1207,9 @@ class App(tk.Tk):
                                         self.log,
                                         page_spec=page_spec,
                                         copies=copies_val,
+                                        paper_size=target_paper,
+                                        orientation=orientation,
+                                        pages_per_sheet=nup_val,
                                         temp_registry=self.temp_print_files,
                                     )
                                 else:
@@ -1181,6 +1221,9 @@ class App(tk.Tk):
                                         merge,
                                         self.log,
                                         page_spec=page_spec,
+                                        paper_size=target_paper,
+                                        orientation=orientation,
+                                        pages_per_sheet=nup_val,
                                         pdf_export_mode=pdf_export_mode,
                                         collector=merged_collector,
                                     )
@@ -1211,7 +1254,14 @@ class App(tk.Tk):
                     if merged_collector:
                         if not self.cancel_flag.is_set():
                             self.set_current_file("Đang gộp thành 1 file PDF tổng...")
-                            merge_collected_pdfs(merged_collector, out_dir, self.log)
+                            merge_collected_pdfs(
+                                merged_collector,
+                                out_dir,
+                                self.log,
+                                pages_per_sheet=nup_val,
+                                paper_size=target_paper,
+                                orientation=orientation,
+                            )
                         else:
                             cleanup_temp_files(merged_collector)
             finally:
@@ -1313,7 +1363,60 @@ class App(tk.Tk):
         self.destroy()
 
 
+def _run_self_test(report_path=None):
+    import tempfile
+    import traceback
+
+    try:
+        ok, err = try_imports()
+        if not ok:
+            raise RuntimeError(f"try_imports failed: {err}")
+        from pypdf import PdfReader, PdfWriter
+
+        with tempfile.TemporaryDirectory() as tmp:
+            src_pdf = os.path.join(tmp, "check.pdf")
+            out_dir = os.path.join(tmp, "out")
+            w = PdfWriter()
+            for _ in range(4):
+                w.add_blank_page(width=200, height=300)
+            with open(src_pdf, "wb") as f:
+                w.write(f)
+            if not pdf_export(
+                src_pdf,
+                [1],
+                [(1, 1)],
+                out_dir,
+                True,
+                lambda _m: None,
+                page_spec="all",
+                pages_per_sheet=2,
+            ):
+                raise RuntimeError("pdf_export N-up self-test failed")
+            if len(PdfReader(os.path.join(out_dir, "check_pages.pdf")).pages) != 2:
+                raise RuntimeError("pdf_export N-up output page count mismatch")
+
+        app = App()
+        app.update_idletasks()
+        app._ui_alive = False
+        app.destroy()
+
+        if report_path:
+            with open(report_path, "w", encoding="utf-8") as f:
+                f.write("SELF_TEST_PASS\n")
+        return 0
+    except Exception:
+        tb = traceback.format_exc()
+        if report_path:
+            with open(report_path, "w", encoding="utf-8") as f:
+                f.write(f"SELF_TEST_FAIL\n{tb}")
+        return 1
+
+
 if __name__ == "__main__":
+    if "--self-test" in sys.argv:
+        idx = sys.argv.index("--self-test")
+        out_report = sys.argv[idx + 1] if idx + 1 < len(sys.argv) else None
+        sys.exit(_run_self_test(out_report))
     ensure_readme_exists()
     app = App()
     app.mainloop()

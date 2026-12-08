@@ -77,6 +77,11 @@ class TestE2EFeatures(unittest.TestCase):
                     app.duplex_label_var.set("2 mặt — Lật như sách (cạnh dài)")
                     app._on_duplex_combo_change()
                     self.assertEqual(app.duplex_mode.get(), "long")
+                    app.pages_per_sheet.set(2)
+                    app.printer_supports_duplex = True
+                    app.update_summary()
+                    self.assertIn("4 trang/tờ (2 mặt)", app.nup_hint_label.cget("text"))
+                    app.pages_per_sheet.set(1)
                     app.duplex_label_var.set("2 mặt — Lật lên như lịch (cạnh ngắn)")
                     app._on_duplex_combo_change()
                     self.assertEqual(app.duplex_mode.get(), "short")
@@ -171,8 +176,9 @@ class TestE2EFeatures(unittest.TestCase):
                     self.assertEqual(str(app.cancel_btn.cget("state")), "disabled")
                     self.assertEqual(app.cancel_btn.cget("bg"), "#F1F5F9")
 
-                    # Test "all" + "merge_all" across 3 PDFs = 4 + 3 + 2 = 9 pages
+                    # Test "all" + "merge_all" + 2 pages/sheet across 3 PDFs (4 + 3 + 2 = 9 raw pages -> 5 N-up pages)
                     app.page_spec.set("all")
+                    app.pages_per_sheet.set(2)
                     app.pdf_export_mode.set("merge_all")
                     app.start()
                     self._pump_until_done(app)
@@ -183,7 +189,8 @@ class TestE2EFeatures(unittest.TestCase):
                         if fn.startswith("GoldenLogistics_Merged_") and fn.endswith(".pdf")
                     ]
                     self.assertEqual(len(merged_files), 1)
-                    self.assertEqual(len(PdfReader(merged_files[0]).pages), 9)
+                    self.assertEqual(len(PdfReader(merged_files[0]).pages), 5)
+                    app.pages_per_sheet.set(1)
 
                     # Test "split" on single selected file extra_pdf (2 pages -> _p1.pdf and _p2.pdf)
                     app.deselect_all_files()

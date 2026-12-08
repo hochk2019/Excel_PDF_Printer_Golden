@@ -207,6 +207,12 @@ def collect_state(self):
         delay = max(0.0, float(self.print_delay.get())) if hasattr(self, "print_delay") else 0.0
     except Exception:
         delay = 0.0
+    try:
+        nup = int(self.pages_per_sheet.get()) if hasattr(self, "pages_per_sheet") else 1
+        if nup not in (1, 2, 4, 6, 9):
+            nup = 1
+    except Exception:
+        nup = 1
 
     return {
         "folders": list(self.folders),
@@ -225,6 +231,7 @@ def collect_state(self):
         "use_direct_pdf": bool(self.use_direct_pdf.get()) if hasattr(self, "use_direct_pdf") else True,
         "sheet_scope": self.sheet_scope.get(),
         "paper_size": self.paper_size.get(),
+        "pages_per_sheet": nup,
         "orientation": self.orientation.get() if hasattr(self, "orientation") else "auto",
         "duplex_mode": self.duplex_mode.get() if hasattr(self, "duplex_mode") else "simplex",
         "copies": copies,
@@ -265,6 +272,9 @@ def apply_state(self, state):
 
     self.sheet_scope.set(state.get("sheet_scope", "first"))
     self.paper_size.set(state.get("paper_size", "A4"))
+    if hasattr(self, "pages_per_sheet"):
+        nup_val = state.get("pages_per_sheet", 1)
+        self.pages_per_sheet.set(nup_val if nup_val in (1, 2, 4, 6, 9) else 1)
     if hasattr(self, "orientation"):
         self.orientation.set(state.get("orientation", "auto"))
     if hasattr(self, "duplex_mode"):

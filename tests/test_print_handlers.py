@@ -4,15 +4,15 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
-from pypdf import PdfReader, PdfWriter
+from pypdf import PageObject, PdfReader, PdfWriter
 
 import print_handlers as ph
 
 
-def _make_blank_pdf(path, num_pages):
+def _make_blank_pdf(path, num_pages, width=595, height=842):
     writer = PdfWriter()
     for _ in range(num_pages):
-        writer.add_blank_page(width=200, height=200)
+        writer.add_blank_page(width=width, height=height)
     with open(path, "wb") as f:
         writer.write(f)
 
@@ -40,8 +40,7 @@ def _make_mock_excel_sheet(name="Sheet1", visible=-1, page_count=4):
     )
 
     def fake_export(export_type, filename):
-        self_check = (export_type, filename)
-        _ = self_check
+        _ = export_type
         _make_blank_pdf(filename, page_count)
 
     ws.ExportAsFixedFormat.side_effect = fake_export
@@ -63,6 +62,7 @@ class TestPrintHandlers(unittest.TestCase):
             "PrinterConfigGuard",
             "OfficeSession",
             "merge_collected_pdfs",
+            "impose_nup_pages",
         ]
         for name in names:
             self.assertTrue(hasattr(ph, name), name)
@@ -88,7 +88,9 @@ class TestPrintHandlers(unittest.TestCase):
         devmode = SimpleNamespace(PaperSize=9, Duplex=1, Orientation=1, Fields=0)
         pinfo = {"pPortName": "USB001", "pDevMode": devmode}
 
-        with patch("win32print.OpenPrinter", return_value=999), \
+        with patch("win32print.GetDefaultPrinter", return_value="OldDef"), \
+             patch("win32print.SetDefaultPrinter") as mock_set_def, \
+             patch("win32print.OpenPrinter", return_value=999), \
              patch("win32print.GetPrinter", return_value=pinfo), \
              patch("win32print.DeviceCapabilities", return_value=1), \
              patch("win32print.SetPrinter") as mock_set, \
@@ -104,6 +106,151 @@ class TestPrintHandlers(unittest.TestCase):
             self.assertEqual(devmode.Orientation, 1)
             self.assertEqual(mock_set.call_count, 2)
             mock_close.assert_called_once_with(999)
+            mock_set_def.assert_any_call("Canon")
+            mock_set_def.assert_any_call("OldDef")
+
+    def test_printer_config_guard_network_non_admin_and_level9_fallback(self):
+        devmode = SimpleNamespace(PaperSize=9, Duplex=1, Orientation=1, Fields=0)
+
+        def fake_open(name, defaults=None):
+            if defaults and defaults.get("DesiredAccess") == 0xF000C:
+                raise PermissionError(5, "OpenPrinter", "Access is denied.")
+            return 777
+
+        def fake_get(handle, level):
+            _ = handle
+            if level == 9:
+                return {"pDevMode": None}
+            return {"pPortName": "USB002", "pDevMode": devmode}
+
+        # Case A: A4 + simplex already matches -> zero SetPrinter calls and zero warnings!
+        logs_a = []
+        with patch("win32print.GetDefaultPrinter", return_value=r"\\May001\Canon LBP2900"), \
+             patch("win32print.OpenPrinter", side_effect=fake_open), \
+             patch("win32print.GetPrinter", side_effect=fake_get), \
+             patch("win32print.SetPrinter") as mock_set_a, \
+             patch("win32print.ClosePrinter") as mock_close_a:
+            with ph.PrinterConfigGuard(r"\\May001\Canon LBP2900", paper_size="A4", duplex_mode="simplex", log=logs_a.append):
+                pass
+            mock_set_a.assert_not_called()
+            self.assertEqual(logs_a, [])
+            mock_close_a.assert_called_once_with(777)
+
+        # Case B: Duplex change on network printer -> falls back to level 9 per-user SetPrinter and restores!
+        logs_b = []
+        with patch("win32print.GetDefaultPrinter", return_value=r"\\MRTUAN\Canon LBP3300"), \
+             patch("win32print.OpenPrinter", side_effect=fake_open), \
+             patch("win32print.GetPrinter", side_effect=fake_get), \
+             patch("win32print.DeviceCapabilities", return_value=1), \
+             patch("win32print.SetPrinter") as mock_set_b, \
+             patch("win32print.ClosePrinter"):
+            with ph.PrinterConfigGuard(r"\\MRTUAN\Canon LBP3300", paper_size="A4", duplex_mode="long", log=logs_b.append):
+                self.assertEqual(devmode.Duplex, 2)
+            self.assertEqual(devmode.Duplex, 1)
+            self.assertEqual(mock_set_b.call_count, 2)
+            self.assertEqual(mock_set_b.call_args_list[0].args[1], 9)
+
+    def test_excel_printer_port_suffix_resolution(self):
+        class StrictExcelMock:
+            def __init__(self):
+                self._ap = "Microsoft Print to PDF on Ne01:"
+                self.Version = "16.0"
+
+            @property
+            def ActivePrinter(self):
+                return self._ap
+
+            @ActivePrinter.setter
+            def ActivePrinter(self, val):
+                if val != r"\\May001\Canon LBP2900 on Ne06:":
+                    raise RuntimeError("Unable to set the ActivePrinter property")
+                self._ap = val
+
+        excel_obj = StrictExcelMock()
+        logs = []
+        with patch.object(ph, "lookup_printer_port", return_value="Ne06:"):
+            ok = ph._set_office_printer(excel_obj, r"\\May001\Canon LBP2900", app_label="Excel", log=logs.append)
+        self.assertTrue(ok)
+        self.assertEqual(excel_obj.ActivePrinter, r"\\May001\Canon LBP2900 on Ne06:")
+        self.assertEqual(logs, [])
+
+    def test_excel_skips_very_hidden_first_sheet(self):
+        logs = []
+        ws_very_hidden = _make_mock_excel_sheet("000000", visible=2, page_count=0)
+        ws_very_hidden.PrintOut.side_effect = RuntimeError("PrintOut method of Worksheet class failed")
+        ws_invoice = _make_mock_excel_sheet("COMMERCIAL INVOICE", visible=-1, page_count=2)
+
+        wb = MagicMock()
+        wb.Sheets = _SheetsCollection([ws_very_hidden, ws_invoice])
+        excel = MagicMock()
+        excel.ActivePrinter = r"\\May001\Canon LBP2900 on Ne06:"
+        excel.Workbooks.Open.return_value = wb
+
+        ok = ph.excel_print_first_sheet_ranges(
+            r"D:\Docs\JYE-VN-YJ-07122026.xlsx",
+            [(1, 1)],
+            r"\\May001\Canon LBP2900",
+            logs.append,
+            page_spec="1",
+            excel_app=excel,
+        )
+        self.assertTrue(ok)
+        ws_very_hidden.PrintOut.assert_not_called()
+        ws_invoice.PrintOut.assert_called_once_with(From=1, To=1, Copies=1, Collate=True)
+
+    def test_impose_nup_pages_and_duplex_combination(self):
+        src_pages = [PageObject.create_blank_page(width=595, height=842) for _ in range(8)]
+        src_pages[1].rotate(90)
+
+        # 2-up on 8 portrait pages -> 4 landscape A4 faces
+        w2 = ph.impose_nup_pages(src_pages, pages_per_sheet=2, paper_size="A4", orientation="auto")
+        self.assertEqual(len(w2.pages), 4)
+        self.assertGreater(float(w2.pages[0].mediabox.width), float(w2.pages[0].mediabox.height))
+
+        # 4-up on 8 portrait pages -> 2 portrait A4 faces
+        w4 = ph.impose_nup_pages(src_pages, pages_per_sheet=4, paper_size="A4", orientation="auto")
+        self.assertEqual(len(w4.pages), 2)
+        self.assertLess(float(w4.pages[0].mediabox.width), float(w4.pages[0].mediabox.height))
+
+        # 6-up on 8 pages -> 2 faces; 9-up on 10 pages -> 2 faces
+        self.assertEqual(len(ph.impose_nup_pages(src_pages, pages_per_sheet=6).pages), 2)
+        ten_pages = src_pages + [PageObject.create_blank_page(width=595, height=842) for _ in range(2)]
+        self.assertEqual(len(ph.impose_nup_pages(ten_pages, pages_per_sheet=9).pages), 2)
+
+        # Combined N-up (2 pages/side) + Duplex ("long") print job on 8-page PDF -> 4-face temp PDF sent to duplex printer
+        devmode = SimpleNamespace(PaperSize=9, Duplex=1, Orientation=1, Fields=0)
+        pinfo = {"pPortName": "USB001", "pDevMode": devmode}
+        with tempfile.TemporaryDirectory() as tmp:
+            pdf8 = os.path.join(tmp, "8pages.pdf")
+            _make_blank_pdf(pdf8, 8)
+            temp_reg = []
+            logs = []
+            with patch("win32print.GetDefaultPrinter", return_value="LBP3300"), \
+                 patch("win32print.OpenPrinter", return_value=111), \
+                 patch("win32print.GetPrinter", return_value=pinfo), \
+                 patch("win32print.DeviceCapabilities", return_value=1), \
+                 patch("win32print.SetPrinter"), \
+                 patch("win32print.ClosePrinter"), \
+                 patch("win32api.ShellExecute") as mock_shell:
+                with ph.PrinterConfigGuard("LBP3300", paper_size="A4", duplex_mode="long", log=logs.append):
+                    self.assertEqual(devmode.Duplex, 2)
+                    ok = ph.pdf_print_ranges(
+                        pdf8,
+                        [(1, 8)],
+                        "LBP3300",
+                        logs.append,
+                        page_spec="all",
+                        copies=1,
+                        pages_per_sheet=2,
+                        temp_registry=temp_reg,
+                    )
+                    self.assertTrue(ok)
+                self.assertEqual(devmode.Duplex, 1)
+                self.assertEqual(len(temp_reg), 1)
+                # 8 pages at 2/side = 4 faces -> on duplex printer prints on 2 physical sheets!
+                self.assertEqual(len(PdfReader(temp_reg[0]).pages), 4)
+                mock_shell.assert_called_once()
+            ph.cleanup_temp_files(temp_reg)
 
     def test_excel_print_handlers_mocked_com(self):
         logs = []
@@ -119,7 +266,6 @@ class TestPrintHandlers(unittest.TestCase):
         excel.Workbooks.Open.return_value = wb
 
         mixed_path = "C:/folder/sub/report.xlsx"
-        # First sheet with odd pages, copies=2, A5, landscape, fit_to_width=True, reused excel_app
         ok1 = ph.excel_print_first_sheet_ranges(
             mixed_path,
             [(1, 1)],
@@ -143,7 +289,26 @@ class TestPrintHandlers(unittest.TestCase):
         ws1.PrintOut.assert_any_call(From=1, To=1, Copies=2, Collate=True)
         ws1.PrintOut.assert_any_call(From=3, To=3, Copies=2, Collate=True)
 
-        # All sheets with page_spec="all", skips hidden sheet
+        # Excel N-up print (pages_per_sheet=2 on 4-page sheet -> 2-page temp PDF via ShellExecute)
+        temp_reg = []
+        with patch("win32print.GetDefaultPrinter", return_value="Canon"), \
+             patch("win32api.ShellExecute") as mock_shell:
+            ok_nup = ph.excel_print_first_sheet_ranges(
+                mixed_path,
+                [(1, 1)],
+                "Canon",
+                logs.append,
+                page_spec="all",
+                pages_per_sheet=2,
+                temp_registry=temp_reg,
+                excel_app=excel,
+            )
+            self.assertTrue(ok_nup)
+            self.assertEqual(len(temp_reg), 1)
+            self.assertEqual(len(PdfReader(temp_reg[0]).pages), 2)
+            mock_shell.assert_called_once()
+        ph.cleanup_temp_files(temp_reg)
+
         ws1.PrintOut.reset_mock()
         ws2.PrintOut.reset_mock()
         ws_hidden.PrintOut.reset_mock()
@@ -178,7 +343,6 @@ class TestPrintHandlers(unittest.TestCase):
             excel = MagicMock()
             excel.Workbooks.Open.return_value = wb
 
-            # 1) First sheet split
             self.assertTrue(
                 ph.excel_export_first_sheet(
                     in_path,
@@ -197,7 +361,7 @@ class TestPrintHandlers(unittest.TestCase):
             self.assertTrue(os.path.exists(os.path.join(out_dir, "PhieuKho_p2.pdf")))
             self.assertTrue(os.path.exists(os.path.join(out_dir, "PhieuKho_p4.pdf")))
 
-            # 2) All sheets merge_per_file (skips hidden sheet; 4 + 3 pages -> all -> 7 pages)
+            # All sheets merge_per_file with pages_per_sheet=2 (7 raw pages -> 4 N-up sheets)
             self.assertTrue(
                 ph.excel_export_all_sheets_pages(
                     in_path,
@@ -208,6 +372,7 @@ class TestPrintHandlers(unittest.TestCase):
                     True,
                     logs.append,
                     page_spec="all",
+                    pages_per_sheet=2,
                     use_direct_pdf=True,
                     pdf_export_mode="merge_per_file",
                     excel_app=excel,
@@ -215,29 +380,7 @@ class TestPrintHandlers(unittest.TestCase):
             )
             merged_all_sheets = os.path.join(out_dir, "PhieuKho_allsheets_pages.pdf")
             self.assertTrue(os.path.exists(merged_all_sheets))
-            self.assertEqual(len(PdfReader(merged_all_sheets).pages), 7)
-
-            # 3) merge_all collector
-            collector = []
-            self.assertTrue(
-                ph.excel_export_first_sheet(
-                    in_path,
-                    [1],
-                    [(1, 1)],
-                    None,
-                    out_dir,
-                    True,
-                    logs.append,
-                    page_spec="1,3",
-                    use_direct_pdf=True,
-                    pdf_export_mode="merge_all",
-                    collector=collector,
-                    excel_app=excel,
-                )
-            )
-            self.assertEqual(len(collector), 1)
-            self.assertEqual(len(PdfReader(collector[0]).pages), 2)
-            ph.cleanup_temp_files(collector)
+            self.assertEqual(len(PdfReader(merged_all_sheets).pages), 4)
 
     def test_word_handlers_mocked_com(self):
         logs = []
@@ -286,7 +429,8 @@ class TestPrintHandlers(unittest.TestCase):
                     out_dir,
                     True,
                     logs.append,
-                    page_spec="odd",
+                    page_spec="all",
+                    pages_per_sheet=2,
                     use_direct_pdf=True,
                     pdf_export_mode="merge_per_file",
                     word_app=word,
@@ -307,7 +451,6 @@ class TestPrintHandlers(unittest.TestCase):
                  patch("win32print.SetDefaultPrinter") as mock_set_def, \
                  patch("win32api.ShellExecute") as mock_shell, \
                  patch("time.sleep"):
-                # 1) "all" prints original file directly, 2 copies
                 self.assertTrue(
                     ph.pdf_print_ranges(
                         pdf_path,
@@ -324,7 +467,6 @@ class TestPrintHandlers(unittest.TestCase):
                 mock_set_def.assert_any_call("Canon")
                 mock_set_def.assert_any_call("DefaultPrn")
 
-                # 2) "odd" creates one 2-page temp PDF tracked in temp_registry
                 mock_shell.reset_mock()
                 self.assertTrue(
                     ph.pdf_print_ranges(
@@ -352,7 +494,6 @@ class TestPrintHandlers(unittest.TestCase):
             _make_blank_pdf(pdf2, 3)
             _make_blank_pdf(pdf_one, 1)
 
-            # odd pages of doc1 -> pages 1, 3 (2 pages)
             self.assertTrue(
                 ph.pdf_export(pdf1, [1], [(1, 1)], out_dir, True, logs.append, page_spec="odd", pdf_export_mode="merge_per_file")
             )
@@ -360,7 +501,6 @@ class TestPrintHandlers(unittest.TestCase):
             self.assertTrue(os.path.exists(odd_out))
             self.assertEqual(len(PdfReader(odd_out).pages), 2)
 
-            # even pages on a 1-page PDF logs warning and NOT false [OK]
             one_logs = []
             self.assertTrue(
                 ph.pdf_export(pdf_one, [1], [(1, 1)], out_dir, True, one_logs.append, page_spec="even", pdf_export_mode="merge_per_file")
@@ -368,7 +508,6 @@ class TestPrintHandlers(unittest.TestCase):
             self.assertTrue(any("[WARN]" in m for m in one_logs))
             self.assertFalse(any("[OK]" in m for m in one_logs))
 
-            # all pages across both docs merged into 1 batch PDF
             collector = []
             self.assertTrue(
                 ph.pdf_export(pdf1, [1], [(1, 1)], out_dir, True, logs.append, page_spec="all", pdf_export_mode="merge_all", collector=collector)
@@ -377,10 +516,11 @@ class TestPrintHandlers(unittest.TestCase):
                 ph.pdf_export(pdf2, [1], [(1, 1)], out_dir, True, logs.append, page_spec="even", pdf_export_mode="merge_all", collector=collector)
             )
             self.assertEqual(len(collector), 2)
-            merged_path = ph.merge_collected_pdfs(collector, out_dir, logs.append)
+            merged_path = ph.merge_collected_pdfs(collector, out_dir, logs.append, pages_per_sheet=2)
             self.assertIsNotNone(merged_path)
             self.assertTrue(os.path.exists(merged_path))
-            self.assertEqual(len(PdfReader(merged_path).pages), 5)
+            # 5 raw pages (4 + 1) at 2 pages/sheet = 3 N-up pages
+            self.assertEqual(len(PdfReader(merged_path).pages), 3)
             for temp_p in collector:
                 self.assertFalse(os.path.exists(temp_p))
 

@@ -3,6 +3,20 @@ import os
 
 _datas = [('app_icon_v41_modern.ico', '.')] if os.path.exists('app_icon_v41_modern.ico') else []
 
+_hiddenimports = [
+    'pythoncom',
+    'pywintypes',
+    'win32api',
+    'win32com',
+    'win32com.client',
+    'win32com.client.gencache',
+    'win32con',
+    'win32event',
+    'win32print',
+    'winerror',
+    'winreg',
+]
+
 _excludes = [
     # Dev / test / packaging
     'unittest',
@@ -40,10 +54,6 @@ _excludes = [
     '_sqlite3',
     'ssl',
     '_ssl',
-    'lzma',
-    '_lzma',
-    'bz2',
-    '_bz2',
     'email',
     'http',
     'urllib',
@@ -65,40 +75,12 @@ _excludes = [
     'tkinter.test',
     'tkinter.tix',
     'html',
-    # Unused pywin32 modules
+    # Unused heavy pywin32 GUI/server frameworks only (keep all low-level win32* runtime modules)
     'win32ui',
     'win32uiole',
     'pywin',
     'adodbapi',
     'isapi',
-    'win32evtlog',
-    'win32service',
-    'win32net',
-    'win32wnet',
-    'win32ts',
-    'win32ras',
-    'win32pdh',
-    'win32security',
-    'win32cred',
-    'win32crypt',
-    'win32clipboard',
-    'win32console',
-    'win32event',
-    'win32file',
-    'win32pipe',
-    'win32process',
-    'win32profile',
-    'win32trace',
-    'win32transaction',
-    'odbc',
-    'dbi',
-    'dde',
-    'mmapfile',
-    'perfmon',
-    'servicemanager',
-    'timer',
-    'win2kras',
-    'win32gui',
 ]
 
 a = Analysis(
@@ -106,7 +88,7 @@ a = Analysis(
     pathex=[],
     binaries=[],
     datas=_datas,
-    hiddenimports=[],
+    hiddenimports=_hiddenimports,
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],

@@ -1,8 +1,13 @@
 # Changelog
 
-## V4.2 (2026-12-07)
+## V4.2 (2026-12-08)
 - Thiết kế lại giao diện theo phong cách tối giản hiện đại (`taste-skill`, Light theme), bề mặt phân tầng bằng sắc độ, bật High-DPI cho Windows.
-- Tối ưu hiệu năng: tái sử dụng phiên COM `Excel.Application` / `Word.Application` xuyên suốt lô in, đồng bộ cập nhật UI an toàn qua luồng chính.
+- Thêm **In nhiều trang trên 1 mặt (`Trang/mặt`: 1, 2, 4, 6, 9)** bằng vector PDF (`pypdf`), hoạt động đồng nhất trên mọi máy in (kể cả khi kết hợp với **In 2 mặt**) và cả chế độ Xuất PDF.
+- Tối ưu hiệu năng & khắc phục lỗi in thực tế:
+  - Tự bỏ qua sheet ẩn (`hidden`/`veryHidden` như sheet `000000`) khi chọn *Sheet đầu* trong Excel.
+  - Tự tra cổng `NeXX:` từ Windows Registry cho `Excel.ActivePrinter` và đặt máy in mặc định tạm thời, khắc phục cảnh báo gán máy in mạng (`\\May001\...`).
+  - Xử lý thông minh quyền `OpenPrinter` trên máy in mạng chia sẻ (không yêu cầu quyền Admin khi khổ giấy/duplex đã khớp, hỗ trợ fallback Level 9 per-user `DevMode`).
+  - Tái sử dụng phiên COM `Excel.Application` / `Word.Application` xuyên suốt lô in, đồng bộ cập nhật UI qua `queue.Queue`.
 - Thêm **In 2 mặt (Duplex)**: tự kiểm tra máy in hỗ trợ Duplex (`DC_DUPLEX`), hỗ trợ 1 mặt / lật cạnh dài / lật cạnh ngắn và tự khôi phục cấu hình máy in gốc.
 - Thêm **Số bản in (Copies)** (1–99) và **Độ trễ giữa lệnh in** (0–10s) giúp giữ đúng thứ tự khi in qua máy in mạng.
 - Hỗ trợ từ khóa chọn trang **`all`** (tất cả), **`odd`** (trang lẻ), **`even`** (trang chẵn) bên cạnh danh sách trang (`1,3,5-7`).

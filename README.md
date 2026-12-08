@@ -5,7 +5,7 @@
 ## Tính năng nổi bật
 
 - **In/Xuất theo trang thông minh:** Hỗ trợ số trang linh hoạt (`1,3,5-7`) và từ khóa nhanh (`all`, `odd`, `even`).
-- **In 2 mặt (Duplex) & Số bản in:** Tự kiểm tra máy in hỗ trợ in 2 mặt (lật cạnh dài / lật cạnh ngắn), tùy chỉnh số bản in (Copies) và độ trễ giữa các file khi in qua mạng.
+- **In 2 mặt (Duplex), Ghép nhiều trang/mặt (N-up) & Số bản in:** Tự kiểm tra máy in hỗ trợ in 2 mặt (lật như sách / lật như lịch), hỗ trợ ghép **1, 2, 4, 6, 9 trang trên 1 mặt giấy** (kết hợp được với in 2 mặt), tùy chỉnh số bản in (Copies) và độ trễ giữa các file khi in qua mạng.
 - **Xử lý Sheet & Khổ/Hướng giấy:** Chọn in *Sheet đầu* hoặc *Tất cả các Sheet* trong Excel, tự động chỉnh khổ giấy A4/A5, hướng Dọc/Ngang, và tùy chọn **Co vừa 1 trang ngang** cho Excel.
 - **Xuất & Gộp PDF tốc độ cao:** Hỗ trợ xuất PDF trực tiếp (`ExportAsFixedFormat`) không cần máy in ảo, tách trang, gộp từng file hoặc **Gộp 1 PDF tổng** cho cả lô.
 - **Quản lý nguồn & chọn file linh hoạt:** Thêm thư mục hoặc từng file lẻ, lọc theo tên/ngày/định dạng, tích chọn từng file cần xử lý và nhấp đúp để xem trước.

@@ -217,6 +217,7 @@ class TestAppActions(unittest.TestCase):
             def __init__(self):
                 super().__init__()
                 self.extra_files = []
+                self.pages_per_sheet = SimpleVar(1)
                 self.duplex_mode = SimpleVar("simplex")
                 self.copies = SimpleVar(1)
                 self.orientation = SimpleVar("auto")
@@ -227,6 +228,7 @@ class TestAppActions(unittest.TestCase):
 
         src = ExtendedState()
         src.extra_files = ["C:/extra/one.pdf"]
+        src.pages_per_sheet.set(4)
         src.duplex_mode.set("long")
         src.copies.set(3)
         src.orientation.set("landscape")
@@ -240,6 +242,7 @@ class TestAppActions(unittest.TestCase):
         aa.apply_state(dst, saved)
 
         self.assertEqual(dst.extra_files, ["C:/extra/one.pdf"])
+        self.assertEqual(dst.pages_per_sheet.get(), 4)
         self.assertEqual(dst.duplex_mode.get(), "long")
         self.assertEqual(dst.copies.get(), 3)
         self.assertEqual(dst.orientation.get(), "landscape")
